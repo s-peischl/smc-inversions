@@ -138,8 +138,8 @@ for(ii = 0;ii< n_runs;ii++)
         // starting point of algorithm
 
 	while (mrca== 0) {		// in this loop coalescence of the first site is performed - we go backwards in time, the context changes due to dr events
-		rate = min(min(0.3,x),1-x);
-		rate=rate/0.7;
+		rate = min(min(d_r_length,x),1-x);
+		rate=rate/(1-d_r_length);
 		rate = r_2*rate;
                 
 		if (l1.getContext(time)==l2.getContext(time)) {
@@ -200,7 +200,7 @@ for(ii = 0;ii< n_runs;ii++)
 	age2=mrca;
 	
 	
-        while (x<0.7) {    // loop with ordinary recombination events at locations [0,0.7[
+        while (x<(1-d_r_length)) {    // loop with ordinary recombination events at locations [0,1-d_r_length[
 		
 
 		mrca_age.push_back(mrca);
@@ -213,7 +213,7 @@ for(ii = 0;ii< n_runs;ii++)
 		
 		x+=delta_x;
 		
-		if(x>0.7) break;
+		if(x>(1-d_r_length)) break;
 		
 		if (x>1) {
 			x=0.99999;
@@ -308,7 +308,7 @@ for(ii = 0;ii< n_runs;ii++)
 			}
 		}
 		
-		rate = min(min(0.3,x),1-x);
+		rate = min(min(d_r_length,x),1-x);
 		
 		mrca1 = mrca;
 		mrca = 0;
@@ -324,14 +324,14 @@ for(ii = 0;ii< n_runs;ii++)
 					//if cooalescence possible
 					if (l1.getContext(time)==l2.getContext(time)) {
 						
-						wait_time = -log(1-uniform())/(2+r_2*rate/0.7*0.5);		// time until next event: dr, or coalescence - needs to be calculated
+						wait_time = -log(1-uniform())/(2+r_2*rate/(1-d_r_length)*0.5);		// time until next event: dr, or coalescence - needs to be calculated
 						time=time+wait_time;
 						
 						if(time<min(age2,l2.getNextTime(time-wait_time))) 
 						{
 							event = uniform();
 							
-							if (event < (2/(2+r_2*rate/0.7*0.5))) {         // if event is coalesence  
+							if (event < (2/(2+r_2*rate/(1-d_r_length)*0.5))) {         // if event is coalesence  
 								mrca=time;								
 							        age1=mrca;
 							}
@@ -342,7 +342,7 @@ for(ii = 0;ii< n_runs;ii++)
 								if(l1.getContext(time)=='S') c='I';
 								l1.addEvent(time,c); 			
 								if (c=='S') c1='I';
-								double_recs.addEvent(x+0.3 - min(x,0.3)*uniform(),time,c1,lin); 
+								double_recs.addEvent(x+d_r_length - min(x,d_r_length)*uniform(),time,c1,lin); 
 								
 								
 							}
@@ -357,7 +357,7 @@ for(ii = 0;ii< n_runs;ii++)
 					// if coalesence is not possible: SI
 					else {		
 						
-						wait_time = -log(1-uniform())/(r_2*rate/0.7*0.5);
+						wait_time = -log(1-uniform())/(r_2*rate/(1-d_r_length)*0.5);
 						
 						//if no other event before this event
 						
@@ -369,7 +369,7 @@ for(ii = 0;ii< n_runs;ii++)
 							if (l1.getContext(time)=='S') c='I';
 							l1.addEvent(time,c);
 							if (c=='S') c1='I';
-							double_recs.addEvent(x+0.3 - min(x,0.3)*uniform(),time,c1,1);
+							double_recs.addEvent(x+d_r_length - min(x,d_r_length)*uniform(),time,c1,1);
 							
 						}
 						
@@ -390,14 +390,14 @@ for(ii = 0;ii< n_runs;ii++)
 					//if cooalescence possible
 					if (l1.getContext(time)==l2.getContext(time)) {
 						
-						wait_time = -log(1-uniform())/(2+r_2*rate/0.7*0.5);		// time until next event: dr, or coalescence - needs to be calculated
+						wait_time = -log(1-uniform())/(2+r_2*rate/(1-d_r_length)*0.5);		// time until next event: dr, or coalescence - needs to be calculated
 						time=time+wait_time;
 						// no other event before this event
 						if(time<min(l1.getNextTime(time-wait_time),age1)) 
 						{
 							event = uniform();
 							
-							if (event < (2/(2+r_2*rate/0.7*0.5))) {         // if event is coalesence  
+							if (event < (2/(2+r_2*rate/(1-d_r_length)*0.5))) {         // if event is coalesence  
 								mrca=time;
 								age2=mrca;
 								
@@ -409,7 +409,7 @@ for(ii = 0;ii< n_runs;ii++)
 								if(l2.getContext(time)=='S') c='I';
 								l2.addEvent(time,c); 			
 								if (c=='S') c1='I';
-								double_recs.addEvent(x+0.3 - min(x,0.3)*uniform(),time,c1,2); 
+								double_recs.addEvent(x+d_r_length - min(x,d_r_length)*uniform(),time,c1,2); 
 								
 								
 							}
@@ -424,7 +424,7 @@ for(ii = 0;ii< n_runs;ii++)
 					// if coalesence is not possible: SI
 					else {		
 						
-						wait_time = -log(1-uniform())/(r_2*rate/0.7*0.5);
+						wait_time = -log(1-uniform())/(r_2*rate/(1-d_r_length)*0.5);
 						
 						//if no other event before this event
 						
@@ -436,7 +436,7 @@ for(ii = 0;ii< n_runs;ii++)
 							if (l2.getContext(time)=='S') c='I';
 							l2.addEvent(time,c);
 							if (c=='S') c1='I';
-							double_recs.addEvent(x+0.3 - min(x,0.3)*uniform(),time,c1,2);
+							double_recs.addEvent(x+d_r_length - min(x,d_r_length)*uniform(),time,c1,2);
 							
 						}
 						
@@ -457,13 +457,13 @@ for(ii = 0;ii< n_runs;ii++)
 				
 				if (l1.getContext(time)==l2.getContext(time)) {
 					
-					wait_time = -log(1-uniform())/(2+r_2*rate/0.7);		// time until next event: dr, or coalescence 
+					wait_time = -log(1-uniform())/(2+r_2*rate/(1-d_r_length));		// time until next event: dr, or coalescence 
 					time=time+wait_time;
 					if(time<min(l1.getNextTime(time-wait_time),l2.getNextTime(time-wait_time)))
 					{
 						event = uniform();
 						
-						if (event < (2/(2+r_2*rate/0.7))) {         // if event is coalesence 
+						if (event < (2/(2+r_2*rate/(1-d_r_length)))) {         // if event is coalesence 
 							
 							mrca=time;
 							
@@ -480,7 +480,7 @@ for(ii = 0;ii< n_runs;ii++)
 							if (uniform()<0.5) { l1.addEvent(time,c); lin=1;}			
 							else {l2.addEvent(time,c); lin=2;}
 							if (c=='S') c1='I';
-							double_recs.addEvent(x+0.3 - min(x,0.3)*uniform(),time,c1,lin); 
+							double_recs.addEvent(x+d_r_length - min(x,d_r_length)*uniform(),time,c1,lin); 
 							
 							
 							
@@ -494,7 +494,7 @@ for(ii = 0;ii< n_runs;ii++)
 				
 				else {				// if coalesence is not possible: SI
 					
-					wait_time = -log(1-uniform())/(r_2*rate/0.7);
+					wait_time = -log(1-uniform())/(r_2*rate/(1-d_r_length));
 					time = time + wait_time;
 					
 					if(time<min(l1.getNextTime(time-wait_time),l2.getNextTime(time-wait_time))) {
@@ -507,7 +507,7 @@ for(ii = 0;ii< n_runs;ii++)
 							if (l1.getContext(time)=='S') c='I';
 							l1.addEvent(time,c);
 							if (c=='S') c1='I';
-							double_recs.addEvent(x+0.3 - min(x,0.3)*uniform(),time,c1,lin);
+							double_recs.addEvent(x+d_r_length - min(x,d_r_length)*uniform(),time,c1,lin);
 							
 							
 							
@@ -522,7 +522,7 @@ for(ii = 0;ii< n_runs;ii++)
 							if (l2.getContext(time)=='S') c='I';
 							l2.addEvent(time,c);
 							if (c=='S') c1='I';
-							double_recs.addEvent(x+0.3 - min(x,0.3)*uniform(),time,c1,lin);
+							double_recs.addEvent(x+d_r_length - min(x,d_r_length)*uniform(),time,c1,lin);
 							
 						}
 						
@@ -540,7 +540,7 @@ for(ii = 0;ii< n_runs;ii++)
 		
 	}
 	
-	x=0.7;
+	x=(1-d_r_length);
 	
 	while (x<0.999) {    // loop with standard recombination events
 		
@@ -648,7 +648,7 @@ for(ii = 0;ii< n_runs;ii++)
 			}
 		}
 		
-		rate = min(min(0.3,x),1-x);
+		rate = min(min(d_r_length,x),1-x);
 
 		mrca1 = mrca;
 		mrca = 0;
@@ -664,14 +664,14 @@ for(ii = 0;ii< n_runs;ii++)
 					//if cooalescence possible
 					if (l1.getContext(time)==l2.getContext(time)) {
 						
-						wait_time = -log(1-uniform())/(2+r_2*rate/0.7*0.5);		// time until next event: dr, or coalescence - needs to be calculated
+						wait_time = -log(1-uniform())/(2+r_2*rate/(1-d_r_length)*0.5);		// time until next event: dr, or coalescence - needs to be calculated
 						time=time+wait_time;
 						// no other event before this event
 						if(time<min(age2,l2.getNextTime(time-wait_time))) 
 						{
 							event = uniform();
 							
-							if (event < (2/(2+r_2*rate/0.7*0.5))) {         // if event is coalesence  
+							if (event < (2/(2+r_2*rate/(1-d_r_length)*0.5))) {         // if event is coalesence  
 								mrca=time;								
                                                                 age1=mrca;
 							}
@@ -682,7 +682,7 @@ for(ii = 0;ii< n_runs;ii++)
 								if(l1.getContext(time)=='S') c='I';
 								l1.addEvent(time,c); 			
 								if (c=='S') c1='I';
-								double_recs.addEvent(x+min(1-x,0.3)*uniform(),time,c1,lin); 
+								double_recs.addEvent(x+min(1-x,d_r_length)*uniform(),time,c1,lin); 
 								
 								
 							}
@@ -697,7 +697,7 @@ for(ii = 0;ii< n_runs;ii++)
 					// if coalesence is not possible: SI
 					else {		
 						
-						wait_time = -log(1-uniform())/(r_2*rate/0.7*0.5);
+						wait_time = -log(1-uniform())/(r_2*rate/(1-d_r_length)*0.5);
 						
 						//if no other event before this event
 						
@@ -709,7 +709,7 @@ for(ii = 0;ii< n_runs;ii++)
 							if (l1.getContext(time)=='S') c='I';
 							l1.addEvent(time,c);
 							if (c=='S') c1='I';
-							double_recs.addEvent(x+min(1-x,0.3)*uniform(),time,c1,1);
+							double_recs.addEvent(x+min(1-x,d_r_length)*uniform(),time,c1,1);
 							
 						}
 						
@@ -729,14 +729,14 @@ for(ii = 0;ii< n_runs;ii++)
 					//if cooalescence possible
 					if (l1.getContext(time)==l2.getContext(time)) {
 						
-						wait_time = -log(1-uniform())/(2+r_2*rate/0.7*0.5);		// time until next event: dr, or coalescence - needs to be calculated
+						wait_time = -log(1-uniform())/(2+r_2*rate/(1-d_r_length)*0.5);		// time until next event: dr, or coalescence - needs to be calculated
 						time=time+wait_time;
 						// no other event before this event
 						if(time<min(l1.getNextTime(time-wait_time),age1)) 
 						{
 							event = uniform();
 							
-							if (event < (2/(2+r_2*rate/0.7*0.5))) {         // if event is coalesence  
+							if (event < (2/(2+r_2*rate/(1-d_r_length)*0.5))) {         // if event is coalesence  
 								mrca=time;
 								age2=mrca;
 								
@@ -748,7 +748,7 @@ for(ii = 0;ii< n_runs;ii++)
 								if(l2.getContext(time)=='S') c='I';
 								l2.addEvent(time,c); 			
 								if (c=='S') c1='I';
-								double_recs.addEvent(x+min(1-x,0.3)*uniform(),time,c1,2); 
+								double_recs.addEvent(x+min(1-x,d_r_length)*uniform(),time,c1,2); 
 								
 								
 							}
@@ -763,7 +763,7 @@ for(ii = 0;ii< n_runs;ii++)
 					
 					else {		
 						
-						wait_time = -log(1-uniform())/(r_2*rate/0.7*0.5);
+						wait_time = -log(1-uniform())/(r_2*rate/(1-d_r_length)*0.5);
 						
 						//if no other event before this event
 						
@@ -775,7 +775,7 @@ for(ii = 0;ii< n_runs;ii++)
 							if (l2.getContext(time)=='S') c='I';
 							l2.addEvent(time,c);
 							if (c=='S') c1='I';
-							double_recs.addEvent(x+min(1-x,0.3)*uniform(),time,c1,2);
+							double_recs.addEvent(x+min(1-x,d_r_length)*uniform(),time,c1,2);
 							
 						}
 						
@@ -796,13 +796,13 @@ for(ii = 0;ii< n_runs;ii++)
 				
 				if (l1.getContext(time)==l2.getContext(time)) {
 					
-					wait_time = -log(1-uniform())/(2+r_2*rate/0.7);		// time until next event: dr, or coalescence 
+					wait_time = -log(1-uniform())/(2+r_2*rate/(1-d_r_length));		// time until next event: dr, or coalescence 
 					time=time+wait_time;
 					if(time<min(l1.getNextTime(time-wait_time),l2.getNextTime(time-wait_time)))
 					{
 						event = uniform();
 						
-						if (event < (2/(2+r_2*rate/0.7))) {         // if event is coalesence 
+						if (event < (2/(2+r_2*rate/(1-d_r_length)))) {         // if event is coalesence 
 							
 							mrca=time;
 		
@@ -818,7 +818,7 @@ for(ii = 0;ii< n_runs;ii++)
 							if (uniform()<0.5) { l1.addEvent(time,c); lin=1;}			
 							else {l2.addEvent(time,c); lin=2;}
 							if (c=='S') c1='I';
-							double_recs.addEvent(x+min(1-x,0.3)*uniform(),time,c1,lin); 
+							double_recs.addEvent(x+min(1-x,d_r_length)*uniform(),time,c1,lin); 
 							
 							
 							
@@ -832,7 +832,7 @@ for(ii = 0;ii< n_runs;ii++)
 				
 				else {				
 					
-					wait_time = -log(1-uniform())/(r_2*rate/0.7);
+					wait_time = -log(1-uniform())/(r_2*rate/(1-d_r_length));
 					time = time + wait_time;
 					
 					if(time<min(l1.getNextTime(time-wait_time),l2.getNextTime(time-wait_time))) {
@@ -845,7 +845,7 @@ for(ii = 0;ii< n_runs;ii++)
 							if (l1.getContext(time)=='S') c='I';
 							l1.addEvent(time,c);
 							if (c=='S') c1='I';
-							double_recs.addEvent(x+min(1-x,0.3)*uniform(),time,c1,lin);
+							double_recs.addEvent(x+min(1-x,d_r_length)*uniform(),time,c1,lin);
 							//cout << "not same dr in lin 1  at " << time << "\n";
 							
 							
@@ -860,7 +860,7 @@ for(ii = 0;ii< n_runs;ii++)
 							if (l2.getContext(time)=='S') c='I';
 							l2.addEvent(time,c);
 							if (c=='S') c1='I';
-							double_recs.addEvent(x+min(1-x,0.3)*uniform(),time,c1,lin);
+							double_recs.addEvent(x+min(1-x,d_r_length)*uniform(),time,c1,lin);
 							//cout << "not same dr in lin 1  at " << time << "\n";
 						}
 						

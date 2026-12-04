@@ -37,7 +37,7 @@ Parameters are set at the top of `main()` in `main.cpp`:
 | `d_r_length` | size of gene flux tracts | 0.3 |
 | `n_runs` | number of replicates | 100 |
 
-Positions along the chromosome are scaled to [0, 1]. Note that the tract length 0.3 (and the related value 0.7) also appears as a literal in several places in `main.cpp`, so changing `d_r_length` alone does not change it everywhere.
+Positions along the chromosome are scaled to [0, 1]. The rate at which gene flux tracts cover a site, min(L, x, 1 − x)/(1 − L) for tract length L = `d_r_length`, assumes L ≤ 0.5.
 
 By default lineage 1 carries the standard and lineage 2 the inverted arrangement; commented-out lines in `main.cpp` assign arrangements at random instead.
 
