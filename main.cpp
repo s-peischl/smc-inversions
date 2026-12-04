@@ -151,7 +151,7 @@ for(ii = 0;ii< n_runs;ii++)
 			event = uniform();
 			
 			if
-				(event < 2/(2+r_2*rate)) {         // if event is coalesence 
+				(event < 2/(2+rate)) {         // if event is coalesence 
 				mrca=time;
 				
 			}
@@ -163,14 +163,14 @@ for(ii = 0;ii< n_runs;ii++)
 				if (uniform()<0.5) { l1.addEvent(time,c); lin=1;}			
 				else {l2.addEvent(time,c); lin=2;}
 				if (c=='S') c1='I';
-				double_recs.addEvent(x+d_r_length-(rate*uniform()),time,c1,lin); 
+				double_recs.addEvent(x+d_r_length - min(x,d_r_length)*uniform(),time,c1,lin); 
 				
 			
 				
 			}
 		}
 		else {				// if coalesence is not possible: SI
-			wait_time = -log(1-uniform())/(r_2*rate);
+			wait_time = -log(1-uniform())/rate;
 			time+=wait_time;
 			if (uniform()<0.5) {
 				lin=1;
@@ -179,7 +179,7 @@ for(ii = 0;ii< n_runs;ii++)
 				if (l1.getContext(time)=='S') c='I';
 				l1.addEvent(time,c);
 				if (c=='S') c1='I';
-				double_recs.addEvent(x-x*uniform()+d_r_length,time,c1,lin);
+				double_recs.addEvent(x+d_r_length - min(x,d_r_length)*uniform(),time,c1,lin);
 					
 			}
 			else {
@@ -189,7 +189,7 @@ for(ii = 0;ii< n_runs;ii++)
 				if (l2.getContext(time)=='S') c='I';
 				l2.addEvent(time,c);
 				if (c=='S') c1='I';
-				double_recs.addEvent(x-(x*uniform())+d_r_length,time,c1,lin);
+				double_recs.addEvent(x+d_r_length - min(x,d_r_length)*uniform(),time,c1,lin);
 			}
 
 		}
