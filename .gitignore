@@ -1,0 +1,5 @@
+*.pdf
+output.txt
+smcinv
+*.o
+.DS_Store
