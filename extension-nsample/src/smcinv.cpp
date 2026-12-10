@@ -38,10 +38,13 @@
 //   SMC' re-attachment                | floatSim(): candidate u (--smcp 1)
 //   three tract models                | struct Tract
 //   ms / Newick output                | main()
+//   frequency trajectory p(t), origin | struct Traj; rates are read at the
+//     of the inversion (age)          |   current time t everywhere
 // ===================================================================
 //
 // Model (paper notation; time in units of 2N generations)
-//   p        frequency of the inverted arrangement (constant)
+//   p        frequency of the inverted arrangement; constant, or a given
+//            trajectory p(t) with an optional origin (struct Traj, --traj)
 //   rho      4Nr, map length of the inverted region in homokaryotypes
 //   c        gene-flux coefficient (flux in heterokaryotypes / rho)
 //   x        position inside the inversion, breakpoints at 0 and 1
@@ -171,10 +174,45 @@ struct Tract {
     }
 };
 
+// ---------------------------------------------------------------- trajectory
+// Frequency p(t) of the inverted arrangement, t = time back from sampling
+// (units of 2N generations). Piecewise constant: p(t) = p[k] on
+// [t[k], t[k+1]), the last value extends to the origin (or for ever).
+// The trajectory is given and fixed (no feedback from the genealogy), as in
+// the structured-coalescent treatment of sweeps (Kaplan et al. 1989; mssel,
+// msms). Every change point is a breakpoint at which the rates change.
+// Origin: at t = origin the inversion did not yet exist (p = 0 above it).
+//   single : the inversion arose once; I lineages still present at the
+//            origin coalesce there, and the founder lineage becomes S.
+//   many   : the inversion was introduced on many chromosomes at once (as in
+//            SLiM runs that start the inversion at a given frequency);
+//            every I lineage present at the origin becomes S there.
+// A switch caused by the origin is stored with b2 = ORIGIN_B2 (beyond the
+// region): it holds for every position, so it never reverts in the scan.
+static const double ORIGIN_B2 = 2.0;
+struct Traj {
+    std::vector<double> t{0.0}, p{0.5};
+    double origin = INF;
+    bool single = true;
+    double at(double tau) const {
+        if (tau >= origin) return 0.0;
+        size_t k = std::upper_bound(t.begin(), t.end(), tau) - t.begin();
+        return p[k ? k - 1 : 0];
+    }
+    // next time > tau at which p(t) changes (INF if none)
+    double next(double tau) const {
+        size_t k = std::upper_bound(t.begin(), t.end(), tau) - t.begin();
+        double nb = k < t.size() ? t[k] : INF;
+        if (tau < origin) nb = std::min(nb, origin);
+        return nb;
+    }
+};
+
 // ---------------------------------------------------------------- params
 struct Params {
     int nS = 1, nI = 1;
     double p = 0.5, rho = 10000, c = 2e-4;
+    Traj traj;
     Tract tract;
     double x0 = 1e-4, x1 = 0.9999;
     bool left = true;
@@ -213,10 +251,9 @@ struct Sim {
     std::vector<int> freeSlots;
     int n = 0, root = -1;
     double horizon = 0;
-    double fS = 0, fI = 0;   // per-lineage flux coefficient (times phi)
-    double hS = 0, hI = 0;   // homokaryotypic rec rate per unit branch
+    double dOrig = 0;        // forced coalescences at the origin happen in (origin-dOrig, origin)
 
-    // Rates (paper eqs. 1-3), per lineage and per unit time:
+    // Rates (paper eqs. 1-3), per lineage and per unit time, p = p(t):
     //   flux S->I : (c rho/2) * p     * phi(x)   (partner is I with prob. p)
     //   flux I->S : (c rho/2) * (1-p) * phi(x)
     //   homokaryotypic recombination, per unit of x:
@@ -224,14 +261,23 @@ struct Sim {
     //   coalescence of two lineages in S: 1/(1-p); in I: 1/p
     explicit Sim(const Params& p) : P(p), rng(p.seed) {
         n = P.nS + P.nI;
-        fS = 0.5 * P.c * P.rho * P.p;
-        fI = 0.5 * P.c * P.rho * (1.0 - P.p);
-        hS = 0.5 * P.rho * (1.0 - P.p);
-        hI = 0.5 * P.rho * P.p;
+        dOrig = 1e-9 * std::max(1.0, P.traj.origin < INF ? P.traj.origin : 1.0);
     }
-    double coalScale(int c) const { return c ? P.p : 1.0 - P.p; }   // relative size
-    double flux(int c) const { return c ? fI : fS; }
-    double homo(int c) const { return c ? hI : hS; }
+    double coalScale(int c, double t) const { double q = P.traj.at(t); return c ? q : 1.0 - q; }   // relative size
+    double flux(int c, double t) const { double q = P.traj.at(t); return c ? 0.5 * P.c * P.rho * (1.0 - q) : 0.5 * P.c * P.rho * q; }
+    double homo(int c, double t) const { double q = P.traj.at(t); return c ? 0.5 * P.rho * q : 0.5 * P.rho * (1.0 - q); }
+    // per-unit-x event weight on a branch in context c at time t: (a)+(c) of run()
+    double wRate(int c, double t, double g1x) const { return homo(c, t) + flux(c, t) * g1x; }
+    // integral of wRate over branch time [a,b) in context c (p(t) piecewise constant)
+    double wInt(double a, double b, int c, double g1x) const {
+        double tot = 0, lo = a;
+        while (lo < b) {
+            double nb = std::min(b, P.traj.next(lo));
+            tot += (nb - lo) * wRate(c, lo, g1x);
+            lo = nb;
+        }
+        return tot;
+    }
 
     int newNode() {
         int i;
@@ -265,31 +311,54 @@ struct Sim {
             act.push_back(k); cur.push_back(nd[k].ctx);
         }
         double t = 0, ph = P.tract.phi(x);
+        // merge two active lineages of context c at time tc
+        auto coalesce = [&](int c, double tc) {
+            std::vector<int> idx;
+            for (size_t j = 0; j < act.size(); ++j) if (cur[j] == c) idx.push_back((int)j);
+            int a = rng.pick((int)idx.size()), b = rng.pick((int)idx.size() - 1); if (b >= a) ++b;
+            int ja = idx[a], jb = idx[b];
+            int m = newNode(); nd[m].time = tc; nd[m].ctx = c;
+            nd[m].child[0] = act[ja]; nd[m].child[1] = act[jb];
+            nd[act[ja]].parent = m; nd[act[jb]].parent = m;
+            if (ja < jb) std::swap(ja, jb);
+            act.erase(act.begin() + ja); cur.erase(cur.begin() + ja);
+            act.erase(act.begin() + jb); cur.erase(cur.begin() + jb);
+            act.push_back(m); cur.push_back(c);
+        };
         while (act.size() > 1) {
             int k[2] = {0, 0};
             for (int c : cur) k[c]++;
             double rc[2], rm[2];
             for (int c = 0; c < 2; ++c) {
-                rc[c] = 0.5 * k[c] * (k[c] - 1) / coalScale(c);
-                rm[c] = k[c] * flux(c) * ph;
+                rc[c] = k[c] > 1 ? 0.5 * k[c] * (k[c] - 1) / coalScale(c, t) : 0.0;
+                rm[c] = k[c] * flux(c, t) * ph;
             }
             double tot = rc[0] + rc[1] + rm[0] + rm[1];
-            if (tot <= 0) throw std::runtime_error("no coalescence possible (phi=0 and mixed sample?)");
-            t += rng.expo(tot);
+            double tb = P.traj.next(t);
+            if (tot <= 0 && tb == INF) throw std::runtime_error("no coalescence possible (phi=0 and mixed sample?)");
+            double dt = rng.expo(tot);
+            if (t + dt >= tb) {  // rates change at tb: restart there (memoryless)
+                t = tb;
+                if (t == P.traj.origin) {
+                    // origin of the inversion: I lineages coalesce (single) and
+                    // the remaining ones become S
+                    int kI = 0; for (int c : cur) kI += c;
+                    if (P.traj.single && kI > 1) {
+                        std::vector<double> ts(kI - 1);
+                        for (auto& q : ts) q = t - dOrig * rng.unif();
+                        std::sort(ts.begin(), ts.end());
+                        for (double q : ts) coalesce(1, q);
+                    }
+                    for (size_t j = 0; j < act.size(); ++j)
+                        if (cur[j] == 1) { nd[act[j]].sw.push_back({t, ORIGIN_B2}); cur[j] = 0; }
+                }
+                continue;
+            }
+            t += dt;
             double u = rng.unif() * tot;
             int ev; for (ev = 0; ev < 3; ++ev) { double r = ev < 2 ? rc[ev] : rm[ev - 2]; if (u < r) break; u -= r; }
             if (ev < 2) {  // coalescence in context ev
-                int c = ev; std::vector<int> idx;
-                for (size_t j = 0; j < act.size(); ++j) if (cur[j] == c) idx.push_back((int)j);
-                int a = rng.pick((int)idx.size()), b = rng.pick((int)idx.size() - 1); if (b >= a) ++b;
-                int ja = idx[a], jb = idx[b];
-                int m = newNode(); nd[m].time = t; nd[m].ctx = c;
-                nd[m].child[0] = act[ja]; nd[m].child[1] = act[jb];
-                nd[act[ja]].parent = m; nd[act[jb]].parent = m;
-                if (ja < jb) std::swap(ja, jb);
-                act.erase(act.begin() + ja); cur.erase(cur.begin() + ja);
-                act.erase(act.begin() + jb); cur.erase(cur.begin() + jb);
-                act.push_back(m); cur.push_back(c);
+                coalesce(ev, t);
             } else {       // flux event on a lineage of context ev-2
                 int c = ev - 2; std::vector<int> idx;
                 for (size_t j = 0; j < act.size(); ++j) if (cur[j] == c) idx.push_back((int)j);
@@ -368,16 +437,37 @@ struct Sim {
             // (the 2013 code did this with age1/age2).
             bool fresh = (tau >= horizon) && (tau >= nd[root].time);
             if (tau < horizon) tb = std::min(tb, horizon);
+            tb = std::min(tb, P.traj.next(tau));   // p(t) changes
             int cr = fresh ? ctxAt(root, tau) : 0;
-            double rCoal = cand.size() / coalScale(c);
-            double rFl = flux(c) * ph;
-            double rRoot = fresh ? flux(cr) * ph : 0.0;
+            double rCoal = cand.empty() ? 0.0 : cand.size() / coalScale(c, tau);
+            double rFl = flux(c, tau) * ph;
+            double rRoot = fresh ? flux(cr, tau) * ph : 0.0;
             double tot = rCoal + rFl + rRoot;
             double dt = rng.expo(tot);
             if (tau + dt >= tb) {
                 if (tb == INF) throw std::runtime_error("floating lineage cannot coalesce (phi(x)=0?)");
                 tau = tb;
                 if (fresh) horizon = std::max(horizon, tau);
+                if (tau == P.traj.origin) {
+                    // origin: the root lineage (if simulated here) becomes S
+                    if (fresh && cr == 1) nd[root].sw.push_back({tau, ORIGIN_B2});
+                    if (c == 1) {
+                        if (P.traj.single) {
+                            // coalesce with the I branch that carries the founder
+                            // (its lower node may itself be a forced coalescence just below tau)
+                            int w = -1; double wlo = 0;
+                            for (int i = 0; i < (int)nd.size() && w < 0; ++i) {
+                                if (!nd[i].alive || (nd[i].parent < 0 && i != root)) continue;
+                                if (i == u && !P.smcp) continue;
+                                double lo = nd[i].time, hi = (i == root) ? INF : nd[nd[i].parent].time;
+                                if (lo < tau && tau <= hi && ctxBelow(i, tau) == 1) { w = i; wlo = std::max(lo, tau - dOrig); }
+                            }
+                            if (w >= 0) { cEnd = 1; return {w, wlo + (tau - wlo) * rng.unif()}; }
+                        }
+                        fsw.push_back({tau, ORIGIN_B2});   // founder (or one of many)
+                        c = 0;
+                    }
+                }
                 continue;
             }
             tau += dt;
@@ -490,10 +580,10 @@ struct Sim {
                 double a = lo;
                 for (const Switch& s : nd[i].sw) {
                     if (s.t > hi) break;
-                    Wtot += (s.t - a) * (homo(c) + flux(c) * g1x);
+                    Wtot += wInt(a, s.t, c, g1x);
                     a = s.t; c ^= 1;
                 }
-                Wtot += std::max(0.0, hi - a) * (homo(c) + flux(c) * g1x);
+                Wtot += wInt(a, hi, c, g1x);
             }
             double dx = rng.expo(Wtot);
             // STEP 4: the next pending right end of a flux tract (the 2013
@@ -534,10 +624,20 @@ struct Sim {
                 int c = nd[i].ctx;
                 double a = lo;
                 auto seg = [&](double b, int cc) {
-                    double w = homo(cc) + flux(cc) * g1x;
-                    double add = std::max(0.0, b - a) * w;
+                    double add = wInt(a, b, cc, g1x);
                     if (hitNode < 0 && acc + add >= target && add > 0) {
-                        hitNode = i; hitT = a + (target - acc) / w; hitW = w; hitH = homo(cc);
+                        // locate the event inside [a,b): walk the pieces of p(t)
+                        double rem = target - acc, lo = a;
+                        while (true) {
+                            double nb = std::min(b, P.traj.next(lo));
+                            double w = wRate(cc, lo, g1x), piece = (nb - lo) * w;
+                            if ((rem <= piece && w > 0) || nb >= b) {
+                                hitNode = i; hitT = w > 0 ? std::min(lo + rem / w, nb) : lo;
+                                hitW = w; hitH = homo(cc, lo);
+                                break;
+                            }
+                            rem -= piece; lo = nb;
+                        }
                     }
                     acc += add;
                 };
@@ -595,7 +695,16 @@ static void usage() {
     fprintf(stderr,
 "smcinv -- SMC with a polymorphic inversion for nS standard + nI inverted samples\n"
 "  --nS k --nI k        sample sizes (default 1 1)\n"
-"  --p f                inversion frequency (0.5)\n"
+"  --p f                inversion frequency (0.5), constant in time\n"
+"  --traj FILE          frequency trajectory instead of --p: lines \"t p\", t = time\n"
+"                       back from sampling, increasing, first t = 0; p(t) is\n"
+"                       piecewise constant. A last line with p = 0 marks the origin.\n"
+"  --age T              origin of the inversion at time T (with --p or --traj)\n"
+"  --founder single|many  at the origin I lineages coalesce (single, default:\n"
+"                       one mutation) or all become S (many: introduced on many\n"
+"                       chromosomes at once, as in SLiM runs)\n"
+"  --tunit G            divide trajectory times and --age by G (e.g. 2N to give\n"
+"                       them in generations); default 1 = units of 2N generations\n"
 "  --rho r              4Nr of the inverted region in homokaryotypes (10000)\n"
 "  --c f                gene-flux coefficient (2e-4)\n"
 "  --tract fixed:L | dco | gc:L   flux tract model (fixed:0.3)\n"
@@ -617,6 +726,8 @@ static void usage() {
 
 int main(int argc, char** argv) {
     Params P;
+    std::string trajFile, founder = "single";
+    double age = INF, tunit = 1.0;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto nxt = [&]() -> std::string { if (i + 1 >= argc) { usage(); exit(1); } return argv[++i]; };
@@ -634,6 +745,10 @@ int main(int argc, char** argv) {
         else if (a == "--out") P.out = nxt();
         else if (a == "--grid") P.grid = std::stod(nxt());
         else if (a == "--theta") P.theta = std::stod(nxt());
+        else if (a == "--traj") trajFile = nxt();
+        else if (a == "--age") age = std::stod(nxt());
+        else if (a == "--founder") founder = nxt();
+        else if (a == "--tunit") tunit = std::stod(nxt());
         else if (a == "--tract") {
             std::string t = nxt();
             if (t == "dco") P.tract.type = Tract::DCO;
@@ -642,8 +757,37 @@ int main(int argc, char** argv) {
             else { usage(); return 1; }
         } else { usage(); return a == "--help" || a == "-h" ? 0 : 1; }
     }
-    if (P.nS + P.nI < 2 || P.p <= 0 || P.p >= 1 || P.x0 <= 0 || P.x1 >= 1 || P.x0 >= P.x1) {
+    if (P.nS + P.nI < 2 || P.p <= 0 || P.p >= 1 || P.x0 <= 0 || P.x1 >= 1 || P.x0 >= P.x1 || tunit <= 0) {
         fprintf(stderr, "bad parameters\n"); usage(); return 1;
+    }
+    // ---- frequency trajectory
+    if (founder != "single" && founder != "many") { fprintf(stderr, "--founder single|many\n"); return 1; }
+    P.traj.single = founder == "single";
+    P.traj.t = {0.0}; P.traj.p = {P.p};
+    if (!trajFile.empty()) {
+        FILE* fp = fopen(trajFile.c_str(), "r");
+        if (!fp) { fprintf(stderr, "cannot open %s\n", trajFile.c_str()); return 1; }
+        P.traj.t.clear(); P.traj.p.clear();
+        char line[512];
+        while (fgets(line, sizeof line, fp)) {
+            double tt, pp;
+            if (line[0] == '#' || sscanf(line, "%lf %lf", &tt, &pp) != 2) continue;
+            tt /= tunit;
+            if (pp <= 0) { P.traj.origin = tt; break; }   // origin: rest of file ignored
+            if (pp >= 1 || (!P.traj.t.empty() && tt <= P.traj.t.back())) {
+                fprintf(stderr, "trajectory: need 0 < p < 1 and increasing t (t=%g p=%g)\n", tt, pp); return 1;
+            }
+            P.traj.t.push_back(tt); P.traj.p.push_back(pp);
+        }
+        fclose(fp);
+        if (P.traj.t.empty() || P.traj.t[0] != 0.0) { fprintf(stderr, "trajectory must start at t = 0\n"); return 1; }
+        if (P.traj.origin <= P.traj.t.back()) { fprintf(stderr, "trajectory: origin must follow the last point\n"); return 1; }
+    }
+    if (age < INF) {
+        age /= tunit;
+        if (age <= 0 || (P.traj.origin < INF && age != P.traj.origin)) { fprintf(stderr, "bad --age\n"); return 1; }
+        while (!P.traj.t.empty() && P.traj.t.back() >= age) { P.traj.t.pop_back(); P.traj.p.pop_back(); }
+        P.traj.origin = age;
     }
     if (P.out == "ms" && P.theta <= 0) { fprintf(stderr, "--out ms needs --theta > 0\n"); return 1; }
 
