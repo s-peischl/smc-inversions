@@ -48,3 +48,7 @@ Results are appended to `output.txt` in the working directory. Each line is one 
 ## Citation
 
 If you use this code, please cite the paper above.
+
+## Extension to *n* samples (2026, not part of the paper)
+
+The folder [`extension-nsample/`](extension-nsample/) contains a new, separate implementation that extends this algorithm to samples of any number of standard and inverted chromosomes. It is early-stage and not yet thoroughly tested; see [`extension-nsample/README.md`](extension-nsample/README.md). It is an extension of the 2013 paper, not the code used for it. The original program above is unchanged.
